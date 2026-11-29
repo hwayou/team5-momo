@@ -1,49 +1,20 @@
-import java.io.Reader;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
+package kr.ac.knu.team5.momo.community;
+
 import java.sql.*;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
-import java.util.Properties;
 
-final class Database implements AutoCloseable {
-    final Connection connection;
+public final class Database implements AutoCloseable {
+    private final Connection connection;
 
-    Database(Connection connection) throws SQLException {
+    public Database(Connection connection) throws SQLException {
         this.connection = connection;
         connection.setAutoCommit(false);
     }
 
-    static Database open(Path config, ConsoleInput input) throws Exception {
-        Properties settings = new Properties();
-        try (Reader reader = Files.newBufferedReader(config, StandardCharsets.UTF_8)) {
-            settings.load(reader);
-        }
-        String url = settings.getProperty("db.url", "jdbc:oracle:thin:@//localhost:1521/orcl").trim();
-        String user = settings.getProperty("db.user", "").trim();
-        String password = settings.getProperty("db.password", "");
-        if (user.isEmpty()) user = input.text("Oracle 사용자: ", 128);
-        char[] entered = null;
-        if (password.isEmpty()) {
-            entered = input.password("Oracle 비밀번호: ");
-            password = new String(entered);
-        }
-        Properties credentials = new Properties();
-        credentials.setProperty("user", user);
-        credentials.setProperty("password", password);
-        credentials.setProperty("oracle.net.CONNECT_TIMEOUT", "10000");
-        credentials.setProperty("oracle.jdbc.ReadTimeout", "60000");
-        try {
-            Database db = new Database(DriverManager.getConnection(url, credentials));
-            System.out.println("Oracle 연결 완료: " + user);
-            return db;
-        } finally {
-            if (entered != null) Arrays.fill(entered, '\0');
-            credentials.remove("password");
-        }
-    }
+    public void commit() throws SQLException { connection.commit(); }
+
+    public void rollback() throws SQLException { connection.rollback(); }
 
     PreparedStatement prepare(String sql, Object... args) throws SQLException {
         PreparedStatement statement = connection.prepareStatement(sql);
@@ -87,7 +58,7 @@ final class Database implements AutoCloseable {
         }
     }
 
-    static String error(Exception e) {
+    public static String error(Exception e) {
         if (e instanceof SQLException) {
             SQLException sql = (SQLException) e;
             switch (sql.getErrorCode()) {

@@ -1,3 +1,5 @@
+package kr.ac.knu.team5.momo.console;
+
 import java.io.Console;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;

@@ -1,19 +1,25 @@
+package kr.ac.knu.team5.momo.community;
+
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
 // 커밋과 롤백은 Main에서 메뉴 단위로 처리한다.
-final class SnsService {
+public final class SnsService {
     private final Database db;
 
-    SnsService(Database db) { this.db = db; }
+    public SnsService(Database db) { this.db = db; }
 
-    static final class User {
-        final long id;
-        final String login;
-        final boolean admin;
+    public static final class User {
+        public final long id;
+        public final String login;
+        public final boolean admin;
         User(long id, String login, boolean admin) { this.id = id; this.login = login; this.admin = admin; }
+    }
+
+    public boolean hasAdmin() throws SQLException {
+        return db.scalar("SELECT COUNT(*) FROM SNS_ACCOUNT WHERE account_role = 'ADMIN'") > 0;
     }
 
     private String loginName(String name) {
@@ -24,10 +30,10 @@ final class SnsService {
         return login;
     }
 
-    User register(String name, char[] password, int region, boolean admin) throws Exception {
+    public User register(String name, char[] password, int region, boolean admin) throws Exception {
         String login = loginName(name);
         Passwords.validate(password);
-        if (admin && db.scalar("SELECT COUNT(*) FROM SNS_ACCOUNT WHERE account_role = 'ADMIN'") > 0) {
+        if (admin && hasAdmin()) {
             throw new IllegalArgumentException("관리자 계정이 이미 있습니다.");
         }
         String salt = Passwords.salt();
@@ -39,7 +45,7 @@ final class SnsService {
         return new User(id, login, admin);
     }
 
-    User login(String name, char[] password) throws Exception {
+    public User login(String name, char[] password) throws Exception {
         try (PreparedStatement s = db.prepare("SELECT member_id, login_name, password_hash, password_salt, iterations, "
                 + "account_role FROM SNS_ACCOUNT WHERE login_name = ?", name.trim().toLowerCase(Locale.ROOT));
              ResultSet r = s.executeQuery()) {
@@ -55,7 +61,7 @@ final class SnsService {
         return (int) db.scalar("SELECT region_id FROM SNS_MEMBER WHERE member_id = ? FOR UPDATE WAIT 5", user.id);
     }
 
-    void changePassword(User user, char[] oldPassword, char[] newPassword) throws Exception {
+    public void changePassword(User user, char[] oldPassword, char[] newPassword) throws Exception {
         lockMember(user);
         login(user.login, oldPassword);
         Passwords.validate(newPassword);
@@ -64,16 +70,16 @@ final class SnsService {
             Passwords.hash(newPassword, salt, Passwords.ITERATIONS), salt, Passwords.ITERATIONS, user.id);
     }
 
-    void changeRegion(User user, int region) throws SQLException {
+    public void changeRegion(User user, int region) throws SQLException {
         lockMember(user);
         db.update("UPDATE SNS_MEMBER SET region_id = ? WHERE member_id = ?", region, user.id);
     }
 
-    QueryResult regions() throws SQLException {
+    public QueryResult regions() throws SQLException {
         return db.query("SELECT region_id, province_name, region_name FROM SNS_REGION ORDER BY region_id");
     }
 
-    List<FeedPost> feed(User user) throws SQLException {
+    public List<FeedPost> feed(User user) throws SQLException {
         String sql = "SELECT p.post_id, p.title, p.author_id, p.region_id, "
             + "TO_CHAR(p.created_at, 'YYYY-MM-DD HH24:MI:SS') AS created_time "
             + "FROM SNS_POST p, SNS_MEMBER m WHERE m.member_id = ? AND p.visibility = 'VISIBLE' "
@@ -108,7 +114,7 @@ final class SnsService {
         }
     }
 
-    PostDetail detail(User user, long post) throws SQLException {
+    public PostDetail detail(User user, long post) throws SQLException {
         checkPost(user, post, false, false);
         QueryResult postRow = db.query("SELECT post_id, author_id, region_id, title, body, visibility, created_at, updated_at "
             + "FROM SNS_POST WHERE post_id = ?", post);
@@ -119,7 +125,7 @@ final class SnsService {
         return new PostDetail(postRow, attachments, comments);
     }
 
-    long createPost(User user, String title, String body, String url, String media) throws SQLException {
+    public long createPost(User user, String title, String body, String url, String media) throws SQLException {
         int region = lockMember(user);
         requireText(title, 200);
         requireText(body, 2000);
@@ -130,7 +136,7 @@ final class SnsService {
         return id;
     }
 
-    void editPost(User user, long post, String title, String body, boolean visible) throws SQLException {
+    public void editPost(User user, long post, String title, String body, boolean visible) throws SQLException {
         lockMember(user);
         checkPost(user, post, true, true);
         requireText(title, 200);
@@ -140,13 +146,13 @@ final class SnsService {
             title, body, visible ? "VISIBLE" : "HIDDEN", post);
     }
 
-    void deletePost(User user, long post) throws SQLException {
+    public void deletePost(User user, long post) throws SQLException {
         lockMember(user);
         checkPost(user, post, true, true);
         db.update("DELETE FROM SNS_POST WHERE post_id = ?", post);
     }
 
-    long comment(User user, long post, long parent, String body) throws SQLException {
+    public long comment(User user, long post, long parent, String body) throws SQLException {
         lockMember(user);
         checkPost(user, post, false, true);
         requireText(body, 1000);
@@ -160,7 +166,7 @@ final class SnsService {
         return id;
     }
 
-    void deleteComment(User user, long comment) throws SQLException {
+    public void deleteComment(User user, long comment) throws SQLException {
         lockMember(user);
         long post = db.scalar("SELECT post_id FROM SNS_COMMENT WHERE comment_id = ?", comment);
         // 댓글 추가와 삭제가 동일한 게시글 잠금을 사용한다.
@@ -170,7 +176,7 @@ final class SnsService {
         if (changed == 0) throw new IllegalArgumentException("댓글이 없거나 삭제 권한이 없습니다.");
     }
 
-    void react(User user, long post, String type) throws SQLException {
+    public void react(User user, long post, String type) throws SQLException {
         lockMember(user);
         if ("CANCEL".equals(type)) {
             db.update("DELETE FROM SNS_POST_REACTION WHERE member_id = ? AND post_id = ?", user.id, post);
@@ -184,7 +190,7 @@ final class SnsService {
             + "VALUES (?, ?, ?, SYSTIMESTAMP)", user.id, post, type);
     }
 
-    void save(User user, long post, boolean saved) throws SQLException {
+    public void save(User user, long post, boolean saved) throws SQLException {
         lockMember(user);
         if (!saved) {
             db.update("DELETE FROM SNS_POST_SAVE WHERE member_id = ? AND post_id = ?", user.id, post);
@@ -204,7 +210,7 @@ final class SnsService {
             + "VALUES (?, ?, ?, ?, SYSTIMESTAMP)", post, number, url, media);
     }
 
-    void addAttachment(User user, long post, String url, String media) throws SQLException {
+    public void addAttachment(User user, long post, String url, String media) throws SQLException {
         lockMember(user);
         checkPost(user, post, true, true);
         int next = (int) db.scalar("SELECT NVL(MAX(attachment_no), 0) + 1 FROM SNS_ATTACHMENT WHERE post_id = ?", post);
@@ -212,7 +218,7 @@ final class SnsService {
         insertAttachment(post, next, url, media);
     }
 
-    void removeAttachment(User user, long post, int number) throws SQLException {
+    public void removeAttachment(User user, long post, int number) throws SQLException {
         lockMember(user);
         checkPost(user, post, true, true);
         if (db.update("DELETE FROM SNS_ATTACHMENT WHERE post_id = ? AND attachment_no = ?", post, number) == 0) {
@@ -220,7 +226,7 @@ final class SnsService {
         }
     }
 
-    MyActivity activity(User user) throws SQLException {
+    public MyActivity activity(User user) throws SQLException {
         QueryResult profile = db.query("SELECT m.member_id, a.login_name, a.account_role, m.region_id, m.joined_at "
             + "FROM SNS_MEMBER m, SNS_ACCOUNT a WHERE m.member_id = a.member_id AND m.member_id = ?", user.id);
         QueryResult posts = db.query("SELECT post_id, title, region_id, visibility, created_at FROM SNS_POST WHERE author_id = ? ORDER BY post_id DESC", user.id);
@@ -233,7 +239,7 @@ final class SnsService {
         return new MyActivity(profile, posts, comments, savedPosts);
     }
 
-    void withdraw(User user, char[] password) throws Exception {
+    public void withdraw(User user, char[] password) throws Exception {
         lockMember(user);
         login(user.login, password);
         if (user.admin) throw new IllegalArgumentException("관리자 계정은 탈퇴할 수 없습니다.");
@@ -245,13 +251,13 @@ final class SnsService {
         db.update("DELETE FROM SNS_MEMBER WHERE member_id = ?", user.id);
     }
 
-    QueryResult members(User user) throws SQLException {
+    public QueryResult members(User user) throws SQLException {
         requireAdmin(user);
         return db.query("SELECT m.member_id, m.region_id, a.login_name, a.account_role FROM SNS_MEMBER m "
             + "LEFT JOIN SNS_ACCOUNT a ON a.member_id = m.member_id ORDER BY m.member_id");
     }
 
-    static void requireAdmin(User user) {
+    public static void requireAdmin(User user) {
         if (!user.admin) throw new IllegalArgumentException("관리자 전용 메뉴입니다.");
     }
 

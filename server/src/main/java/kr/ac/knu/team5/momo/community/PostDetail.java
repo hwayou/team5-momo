@@ -1,3 +1,5 @@
+package kr.ac.knu.team5.momo.community;
+
 public final class PostDetail {
     public final QueryResult post;
     public final QueryResult attachments;

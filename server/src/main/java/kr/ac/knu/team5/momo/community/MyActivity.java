@@ -1,3 +1,5 @@
+package kr.ac.knu.team5.momo.community;
+
 public final class MyActivity {
     public final QueryResult profile;
     public final QueryResult posts;

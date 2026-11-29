@@ -1,3 +1,5 @@
+package kr.ac.knu.team5.momo.community;
+
 import java.util.List;
 
 public final class QueryResult {

@@ -1,4 +1,12 @@
+package kr.ac.knu.team5.momo.console;
+
+import kr.ac.knu.team5.momo.community.*;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.DriverManager;
+import java.util.Properties;
 import java.util.Arrays;
 import java.util.NoSuchElementException;
 
@@ -16,13 +24,42 @@ public final class Main {
     public static void main(String[] args) {
         ConsoleInput input = new ConsoleInput();
         Path config = Path.of(args.length == 0 ? "db.properties" : args[0]);
-        try (Database db = Database.open(config, input)) {
+        try (Database db = open(config, input)) {
             new Main(db, input).run();
         } catch (NoSuchElementException e) {
             System.out.println("\n입력이 종료되어 프로그램을 닫습니다.");
         } catch (Exception e) {
             System.err.println("실행 중단: " + Database.error(e));
             System.exit(1);
+        }
+    }
+
+    private static Database open(Path config, ConsoleInput input) throws Exception {
+        Properties settings = new Properties();
+        try (Reader reader = Files.newBufferedReader(config, StandardCharsets.UTF_8)) {
+            settings.load(reader);
+        }
+        String url = settings.getProperty("db.url", "jdbc:oracle:thin:@//localhost:1521/orcl").trim();
+        String user = settings.getProperty("db.user", "").trim();
+        String password = settings.getProperty("db.password", "");
+        if (user.isEmpty()) user = input.text("Oracle 사용자: ", 128);
+        char[] entered = null;
+        if (password.isEmpty()) {
+            entered = input.password("Oracle 비밀번호: ");
+            password = new String(entered);
+        }
+        Properties credentials = new Properties();
+        credentials.setProperty("user", user);
+        credentials.setProperty("password", password);
+        credentials.setProperty("oracle.net.CONNECT_TIMEOUT", "10000");
+        credentials.setProperty("oracle.jdbc.ReadTimeout", "60000");
+        try {
+            Database db = new Database(DriverManager.getConnection(url, credentials));
+            System.out.println("Oracle 연결 완료: " + user);
+            return db;
+        } finally {
+            if (entered != null) Arrays.fill(entered, '\0');
+            credentials.remove("password");
         }
     }
 
@@ -33,7 +70,7 @@ public final class Main {
         char[] password = newPassword();
         try {
             SnsService.User user = sns.register(login, password, region, admin);
-            db.connection.commit();
+            db.commit();
             System.out.println("등록 완료. 회원 ID: " + user.id + ", 로그인 아이디: " + user.login);
         } finally { Arrays.fill(password, '\0'); }
     }
@@ -43,7 +80,7 @@ public final class Main {
         char[] password = input.password("비밀번호: ");
         try {
             SnsService.User user = sns.login(name, password);
-            db.connection.commit();
+            db.commit();
             System.out.println(user.login + "님 로그인 완료 (" + (user.admin ? "관리자" : "회원") + ")");
             return user;
         } finally { Arrays.fill(password, '\0'); }
@@ -64,11 +101,11 @@ public final class Main {
     }
 
     private void run() throws Exception {
-        if (db.scalar("SELECT COUNT(*) FROM SNS_ACCOUNT WHERE account_role = 'ADMIN'") == 0) {
+        if (!sns.hasAdmin()) {
             System.out.println("최초 관리자 계정을 등록합니다.");
             register(true);
         }
-        db.connection.commit();
+        db.commit();
         SnsService.User user = null;
         while (true) {
             if (user == null) {
@@ -90,11 +127,11 @@ public final class Main {
                 if (user == null) {
                     if (menu == 1) user = login();
                     else if (menu == 2) register(false);
-                    else { printRows(sns.regions()); db.connection.commit(); }
+                    else { printRows(sns.regions()); db.commit(); }
                 } else if (!action(user, menu)) user = null;
             } catch (NoSuchElementException e) { throw e; }
             catch (Exception e) {
-                db.connection.rollback();
+                db.rollback();
                 System.out.println("처리 실패: " + Database.error(e));
             }
         }
@@ -202,7 +239,7 @@ public final class Main {
             case 18: printRows(sns.regions()); break;
             default: throw new IllegalArgumentException("잘못된 메뉴입니다.");
         }
-        db.connection.commit();
+        db.commit();
         if (message != null) System.out.println(message);
         return loggedIn;
     }
@@ -260,7 +297,7 @@ public final class Main {
 
     private void report(SnsService.User user) throws Exception {
         SnsService.requireAdmin(user);
-        for (int i = 0; i < Queries.TITLES.length; i++) System.out.println((i + 1) + ". " + Queries.TITLES[i]);
+        for (int i = 0; i < Queries.TITLES.size(); i++) System.out.println((i + 1) + ". " + Queries.TITLES.get(i));
         int id = input.number("조회 번호(0: 돌아가기): ", 0, 10);
         if (id == 0) return;
         Object value;

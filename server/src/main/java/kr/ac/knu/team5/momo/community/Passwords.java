@@ -1,3 +1,5 @@
+package kr.ac.knu.team5.momo.community;
+
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Arrays;
@@ -5,7 +7,7 @@ import java.util.Base64;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 
-final class Passwords {
+public final class Passwords {
     static final int ITERATIONS = 210000;
 
     static String salt() {
@@ -28,7 +30,7 @@ final class Passwords {
             Base64.getDecoder().decode(expected));
     }
 
-    static void validate(char[] password) {
+    public static void validate(char[] password) {
         if (password.length < 8 || password.length > 128) {
             throw new IllegalArgumentException("비밀번호는 8~128자로 입력하세요.");
         }

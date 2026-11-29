@@ -1,9 +1,12 @@
-import java.sql.SQLException;
+package kr.ac.knu.team5.momo.community;
 
-final class Queries {
-    static final String[] TITLES = {"날짜 이후 공개 글", "지역별 게시글과 작성자", "지역별 댓글 수",
+import java.sql.SQLException;
+import java.util.List;
+
+public final class Queries {
+    public static final List<String> TITLES = List.of("날짜 이후 공개 글", "지역별 게시글과 작성자", "지역별 댓글 수",
         "지역별 최신 글", "첨부 유형별 게시글", "회원 저장 목록", "최소 공감 수 이상 게시글",
-        "이웃 지역 최신 글", "지역별 공감 순위", "글을 작성하지 않은 회원"};
+        "이웃 지역 최신 글", "지역별 공감 순위", "글을 작성하지 않은 회원");
 
     static final String[] SQL = {
         "SELECT post_id, title, TO_CHAR(created_at, 'YYYY-MM-DD HH24:MI:SS') AS created_time FROM " +
@@ -50,7 +53,7 @@ final class Queries {
         "SNS_POST ORDER BY member_id",
     };
 
-    static QueryResult run(Database db, int id, Object value) throws SQLException {
+    public static QueryResult run(Database db, int id, Object value) throws SQLException {
         if (id < 1 || id > SQL.length) throw new IllegalArgumentException("조회 번호는 1~10입니다.");
         if (id == 4 || id == 10) return db.query(SQL[id - 1], value, value);
         return db.query(SQL[id - 1], value);
