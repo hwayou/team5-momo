@@ -1,0 +1,7 @@
+Oracle JDBC / NLS 23.6.0.24.10
+Copyright Oracle and/or its affiliates.
+
+ojdbc11.jar: com.oracle.database.jdbc:ojdbc11:23.6.0.24.10
+orai18n.jar: com.oracle.database.nls:orai18n:23.6.0.24.10
+Source: https://repo.maven.apache.org/maven2/com/oracle/database/
+Licenses: ojdbc11-LICENSE.txt, orai18n-LICENSE.txt
