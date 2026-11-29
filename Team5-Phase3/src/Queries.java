@@ -50,9 +50,9 @@ final class Queries {
         "SNS_POST ORDER BY member_id",
     };
 
-    static int run(Database db, int id, Object value) throws SQLException {
+    static QueryResult run(Database db, int id, Object value) throws SQLException {
         if (id < 1 || id > SQL.length) throw new IllegalArgumentException("조회 번호는 1~10입니다.");
-        if (id == 4 || id == 10) return db.print(SQL[id - 1], value, value);
-        return db.print(SQL[id - 1], value);
+        if (id == 4 || id == 10) return db.query(SQL[id - 1], value, value);
+        return db.query(SQL[id - 1], value);
     }
 }

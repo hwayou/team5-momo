@@ -3,7 +3,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.*;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Properties;
 
 final class Database implements AutoCloseable {
@@ -68,20 +70,20 @@ final class Database implements AutoCloseable {
         }
     }
 
-    int print(String sql, Object... args) throws SQLException {
+    QueryResult query(String sql, Object... args) throws SQLException {
         try (PreparedStatement statement = prepare(sql, args); ResultSet rs = statement.executeQuery()) {
-            ResultSetMetaData md = rs.getMetaData();
-            int count = 0;
-            while (rs.next()) {
-                System.out.println("--- " + (++count) + " ---");
-                for (int i = 1; i <= md.getColumnCount(); i++) {
-                    String value = rs.getString(i);
-                    if (value != null) value = value.replaceAll("[\\p{Cntrl}&&[^\\n\\t]]", " ");
-                    System.out.println(md.getColumnLabel(i) + ": " + (value == null ? "-" : value));
-                }
+            ResultSetMetaData metadata = rs.getMetaData();
+            List<String> columns = new ArrayList<>();
+            for (int i = 1; i <= metadata.getColumnCount(); i++) {
+                columns.add(metadata.getColumnLabel(i));
             }
-            System.out.println("조회 결과: " + count + "건");
-            return count;
+            List<List<String>> rows = new ArrayList<>();
+            while (rs.next()) {
+                List<String> row = new ArrayList<>();
+                for (int i = 1; i <= columns.size(); i++) row.add(rs.getString(i));
+                rows.add(row);
+            }
+            return new QueryResult(columns, rows);
         }
     }
 

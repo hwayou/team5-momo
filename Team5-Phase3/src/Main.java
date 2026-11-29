@@ -27,7 +27,7 @@ public final class Main {
     }
 
     private void register(boolean admin) throws Exception {
-        sns.regions();
+        printRows(sns.regions());
         String login = input.text(admin ? "관리자 아이디: " : "가입 아이디: ", 30);
         int region = input.number("지역 ID: ", 1, 999999);
         char[] password = newPassword();
@@ -90,7 +90,7 @@ public final class Main {
                 if (user == null) {
                     if (menu == 1) user = login();
                     else if (menu == 2) register(false);
-                    else { sns.regions(); db.connection.commit(); }
+                    else { printRows(sns.regions()); db.connection.commit(); }
                 } else if (!action(user, menu)) user = null;
             } catch (NoSuchElementException e) { throw e; }
             catch (Exception e) {
@@ -104,10 +104,10 @@ public final class Main {
         String message = null;
         boolean loggedIn = true;
         switch (menu) {
-            case 1: sns.feed(user); break;
+            case 1: printFeed(sns.feed(user)); break;
             case 2: {
                 long post = postId();
-                sns.detail(user, post); break;
+                printPostDetail(sns.detail(user, post)); break;
             }
             case 3: {
                 String title = input.text("제목: ", 200);
@@ -174,7 +174,7 @@ public final class Main {
                     message = "첨부 삭제 완료.";
                 } break;
             }
-            case 12: sns.activity(user); break;
+            case 12: printMyActivity(sns.activity(user)); break;
             case 13: {
                 int region = input.number("새 지역 ID: ", 1, 999999);
                 sns.changeRegion(user, region);
@@ -198,8 +198,8 @@ public final class Main {
                 message = "탈퇴 완료."; loggedIn = false; break;
             }
             case 16: report(user); break;
-            case 17: sns.members(user); break;
-            case 18: sns.regions(); break;
+            case 17: printRows(sns.members(user)); break;
+            case 18: printRows(sns.regions()); break;
             default: throw new IllegalArgumentException("잘못된 메뉴입니다.");
         }
         db.connection.commit();
@@ -208,6 +208,51 @@ public final class Main {
     }
 
     private long postId() { return input.number("게시글 ID: ", 1, 99999999); }
+
+    private void printFeed(java.util.List<FeedPost> posts) {
+        int number = 0;
+        for (FeedPost post : posts) {
+            System.out.println("--- " + (++number) + " ---");
+            System.out.println("POST_ID: " + post.postId);
+            System.out.println("TITLE: " + post.title.replaceAll("[\\p{Cntrl}&&[^\\n\\t]]", " "));
+            System.out.println("AUTHOR_ID: " + post.authorId);
+            System.out.println("REGION_ID: " + post.regionId);
+            System.out.println("CREATED_TIME: " + post.createdTime);
+        }
+        System.out.println("조회 결과: " + posts.size() + "건");
+    }
+
+    private void printPostDetail(PostDetail result) {
+        printRows(result.post);
+        System.out.println("[첨부파일]");
+        printRows(result.attachments);
+        System.out.println("[댓글 / 답글]");
+        printRows(result.comments);
+    }
+
+    private void printMyActivity(MyActivity result) {
+        System.out.println("[내 정보]");
+        printRows(result.profile);
+        System.out.println("[내 게시글]");
+        printRows(result.posts);
+        System.out.println("[내 댓글]");
+        printRows(result.comments);
+        System.out.println("[내 저장함: 현재 지역과 이웃 지역의 공개 글]");
+        printRows(result.savedPosts);
+    }
+
+    private void printRows(QueryResult result) {
+        int number = 0;
+        for (java.util.List<String> row : result.rows) {
+            System.out.println("--- " + (++number) + " ---");
+            for (int i = 0; i < row.size(); i++) {
+                String value = row.get(i);
+                if (value != null) value = value.replaceAll("[\\p{Cntrl}&&[^\\n\\t]]", " ");
+                System.out.println(result.columns.get(i) + ": " + (value == null ? "-" : value));
+            }
+        }
+        System.out.println("조회 결과: " + result.rows.size() + "건");
+    }
 
     private String media() {
         return input.number("첨부 유형 1. 이미지 / 2. 동영상: ", 1, 2) == 1 ? "image" : "video";
@@ -228,6 +273,6 @@ public final class Main {
             case 6: value = input.number("회원 ID (샘플: 1): ", 1, 99999999); break;
             default: throw new IllegalArgumentException("잘못된 조회 번호입니다.");
         }
-        Queries.run(db, id, value);
+        printRows(Queries.run(db, id, value));
     }
 }

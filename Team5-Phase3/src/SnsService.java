@@ -1,4 +1,6 @@
 import java.sql.*;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 // 커밋과 롤백은 Main에서 메뉴 단위로 처리한다.
@@ -67,17 +69,26 @@ final class SnsService {
         db.update("UPDATE SNS_MEMBER SET region_id = ? WHERE member_id = ?", region, user.id);
     }
 
-    void regions() throws SQLException {
-        db.print("SELECT region_id, province_name, region_name FROM SNS_REGION ORDER BY region_id");
+    QueryResult regions() throws SQLException {
+        return db.query("SELECT region_id, province_name, region_name FROM SNS_REGION ORDER BY region_id");
     }
 
-    void feed(User user) throws SQLException {
-        db.print("SELECT p.post_id, p.title, p.author_id, p.region_id, "
+    List<FeedPost> feed(User user) throws SQLException {
+        String sql = "SELECT p.post_id, p.title, p.author_id, p.region_id, "
             + "TO_CHAR(p.created_at, 'YYYY-MM-DD HH24:MI:SS') AS created_time "
             + "FROM SNS_POST p, SNS_MEMBER m WHERE m.member_id = ? AND p.visibility = 'VISIBLE' "
             + "AND (p.region_id = m.region_id OR EXISTS (SELECT 1 FROM SNS_REGION_NEIGHBOR n "
             + "WHERE n.region_id = m.region_id AND n.neighbor_region_id = p.region_id)) "
-            + "ORDER BY p.created_at DESC, p.post_id DESC", user.id);
+            + "ORDER BY p.created_at DESC, p.post_id DESC";
+        List<FeedPost> posts = new ArrayList<>();
+        try (PreparedStatement statement = db.prepare(sql, user.id);
+             ResultSet rows = statement.executeQuery()) {
+            while (rows.next()) {
+                posts.add(new FeedPost(rows.getLong("post_id"), rows.getString("title"),
+                    rows.getLong("author_id"), rows.getInt("region_id"), rows.getString("created_time")));
+            }
+        }
+        return posts;
     }
 
     private void checkPost(User user, long post, boolean own, boolean lock) throws SQLException {
@@ -97,16 +108,15 @@ final class SnsService {
         }
     }
 
-    void detail(User user, long post) throws SQLException {
+    PostDetail detail(User user, long post) throws SQLException {
         checkPost(user, post, false, false);
-        db.print("SELECT post_id, author_id, region_id, title, body, visibility, created_at, updated_at "
+        QueryResult postRow = db.query("SELECT post_id, author_id, region_id, title, body, visibility, created_at, updated_at "
             + "FROM SNS_POST WHERE post_id = ?", post);
-        System.out.println("[첨부파일]");
-        db.print("SELECT attachment_no, media_type, file_url FROM SNS_ATTACHMENT WHERE post_id = ? ORDER BY attachment_no", post);
-        System.out.println("[댓글 / 답글]");
-        db.print("SELECT comment_id, parent_comment_id, author_id, body, created_at FROM SNS_COMMENT "
+        QueryResult attachments = db.query("SELECT attachment_no, media_type, file_url FROM SNS_ATTACHMENT WHERE post_id = ? ORDER BY attachment_no", post);
+        QueryResult comments = db.query("SELECT comment_id, parent_comment_id, author_id, body, created_at FROM SNS_COMMENT "
             + "WHERE post_id = ? ORDER BY NVL(parent_comment_id, comment_id), "
             + "CASE WHEN parent_comment_id IS NULL THEN 0 ELSE 1 END, comment_id", post);
+        return new PostDetail(postRow, attachments, comments);
     }
 
     long createPost(User user, String title, String body, String url, String media) throws SQLException {
@@ -210,20 +220,17 @@ final class SnsService {
         }
     }
 
-    void activity(User user) throws SQLException {
-        System.out.println("[내 정보]");
-        db.print("SELECT m.member_id, a.login_name, a.account_role, m.region_id, m.joined_at "
+    MyActivity activity(User user) throws SQLException {
+        QueryResult profile = db.query("SELECT m.member_id, a.login_name, a.account_role, m.region_id, m.joined_at "
             + "FROM SNS_MEMBER m, SNS_ACCOUNT a WHERE m.member_id = a.member_id AND m.member_id = ?", user.id);
-        System.out.println("[내 게시글]");
-        db.print("SELECT post_id, title, region_id, visibility, created_at FROM SNS_POST WHERE author_id = ? ORDER BY post_id DESC", user.id);
-        System.out.println("[내 댓글]");
-        db.print("SELECT comment_id, post_id, parent_comment_id, body FROM SNS_COMMENT WHERE author_id = ? ORDER BY comment_id DESC", user.id);
-        System.out.println("[내 저장함: 현재 지역과 이웃 지역의 공개 글]");
-        db.print("SELECT p.post_id, p.title FROM SNS_POST p, SNS_POST_SAVE s, SNS_MEMBER m "
+        QueryResult posts = db.query("SELECT post_id, title, region_id, visibility, created_at FROM SNS_POST WHERE author_id = ? ORDER BY post_id DESC", user.id);
+        QueryResult comments = db.query("SELECT comment_id, post_id, parent_comment_id, body FROM SNS_COMMENT WHERE author_id = ? ORDER BY comment_id DESC", user.id);
+        QueryResult savedPosts = db.query("SELECT p.post_id, p.title FROM SNS_POST p, SNS_POST_SAVE s, SNS_MEMBER m "
             + "WHERE s.member_id = ? AND m.member_id = s.member_id AND p.post_id = s.post_id "
             + "AND p.visibility = 'VISIBLE' AND (p.region_id = m.region_id OR EXISTS "
             + "(SELECT 1 FROM SNS_REGION_NEIGHBOR n WHERE n.region_id = m.region_id "
             + "AND n.neighbor_region_id = p.region_id)) ORDER BY s.saved_at DESC", user.id);
+        return new MyActivity(profile, posts, comments, savedPosts);
     }
 
     void withdraw(User user, char[] password) throws Exception {
@@ -238,9 +245,9 @@ final class SnsService {
         db.update("DELETE FROM SNS_MEMBER WHERE member_id = ?", user.id);
     }
 
-    void members(User user) throws SQLException {
+    QueryResult members(User user) throws SQLException {
         requireAdmin(user);
-        db.print("SELECT m.member_id, m.region_id, a.login_name, a.account_role FROM SNS_MEMBER m "
+        return db.query("SELECT m.member_id, m.region_id, a.login_name, a.account_role FROM SNS_MEMBER m "
             + "LEFT JOIN SNS_ACCOUNT a ON a.member_id = m.member_id ORDER BY m.member_id");
     }
 
