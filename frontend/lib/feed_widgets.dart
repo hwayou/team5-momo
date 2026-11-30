@@ -158,6 +158,13 @@ class _FeedPostTile extends StatelessWidget {
                   if (post.photoUrl != null) _PostPhoto(url: post.photoUrl!),
                   const SizedBox(height: 6),
                   Row(children: [
+                    const Icon(Icons.favorite_border,
+                        size: 15, color: _protoTextMute),
+                    const SizedBox(width: 5),
+                    Text('공감 ${post.likeCount}개',
+                        style: const TextStyle(
+                            color: _protoTextMute, fontSize: 12)),
+                    const SizedBox(width: 12),
                     const Icon(Icons.chat_bubble_outline_rounded,
                         size: 15, color: _protoTextMute),
                     const SizedBox(width: 5),

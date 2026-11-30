@@ -79,13 +79,14 @@ class FeedPost {
         title = row['title'],
         body = row['body'],
         commentCount = row['commentCount'],
+        likeCount = row['likeCount'],
         authorId = row['authorId'],
         regionId = row['regionId'],
         createdTime = row['createdTime'],
         photoUrl = row['photoUrl'],
         cursor = row['cursor'];
   final String? photoUrl;
-  final int id, authorId, regionId, commentCount;
+  final int id, authorId, regionId, commentCount, likeCount;
   final String title, body, createdTime, cursor;
 }
 

@@ -101,7 +101,7 @@ class _PostPageState extends State<PostPage> {
               child: FutureBuilder(
                   future: data,
                   builder: (context, s) {
-                    if (s.connectionState != ConnectionState.done)
+                    if (!s.hasData && s.connectionState != ConnectionState.done)
                       return const Center(child: CircularProgressIndicator());
                     if (s.hasError)
                       return Center(
@@ -112,6 +112,14 @@ class _PostPageState extends State<PostPage> {
                         attachments = rows(s.data['attachments']),
                         comments = rows(s.data['comments']);
                     final owner = canEdit(post['AUTHOR_ID']);
+                    final myReaction = post['MY_REACTION'];
+                    final canReact =
+                        !busy && s.connectionState == ConnectionState.done;
+                    void react(String type) => run(() => change(
+                        '$path/reaction',
+                        'PUT',
+                        {'type': type},
+                        type == 'CANCEL' ? '반응을 취소했습니다.' : '반응을 남겼습니다.'));
                     return ListView(
                         padding: const EdgeInsets.all(18),
                         children: [
@@ -183,22 +191,32 @@ class _PostPageState extends State<PostPage> {
                               button('글 삭제', () => remove(path, '게시글'))
                             ]),
                           const Divider(),
-                          Wrap(children: [
-                            for (final e in {
-                              'LIKE': '공감',
-                              'DISLIKE': '비공감',
-                              'CANCEL': '반응 취소'
-                            }.entries)
-                              button(
-                                  e.value,
-                                  () => change('$path/reaction', 'PUT',
-                                      {'type': e.key}, '${e.value} 처리했습니다.')),
-                            button(saved ? '저장 취소' : '저장', () async {
-                              await api('$path/save',
-                                  method: 'PUT', body: {'saved': !saved});
-                              if (mounted) setState(() => saved = !saved);
-                            }),
-                          ]),
+                          Wrap(
+                              spacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                for (final entry in {
+                                  'LIKE': "공감 ${post['LIKE_COUNT']}개",
+                                  'DISLIKE': '비공감'
+                                }.entries)
+                                  FilterChip(
+                                      label: Text(entry.value),
+                                      selected: myReaction == entry.key,
+                                      onSelected: canReact
+                                          ? (selected) => react(
+                                              selected ? entry.key : 'CANCEL')
+                                          : null),
+                                TextButton(
+                                    onPressed: canReact && myReaction != null
+                                        ? () => react('CANCEL')
+                                        : null,
+                                    child: const Text('반응 취소')),
+                                button(saved ? '저장 취소' : '저장', () async {
+                                  await api('$path/save',
+                                      method: 'PUT', body: {'saved': !saved});
+                                  if (mounted) setState(() => saved = !saved);
+                                }),
+                              ]),
                           const Divider(),
                           Row(children: [
                             Expanded(

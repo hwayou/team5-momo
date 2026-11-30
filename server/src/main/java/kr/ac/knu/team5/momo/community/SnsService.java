@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Locale;
 
 public final class SnsService {
+    private static final String LIKE_COUNT =
+        "(SELECT COUNT(*) FROM SNS_POST_REACTION r WHERE r.post_id = p.post_id AND r.reaction_type = 'LIKE') AS like_count";
     private final Database db;
 
     public SnsService(Database db) { this.db = db; }
@@ -133,6 +135,7 @@ public final class SnsService {
         List<Object> args = new ArrayList<>();
         args.add(user.id);
         String sql = "SELECT p.post_id, p.title, p.body, p.author_id, p.region_id, "
+            + LIKE_COUNT + ", "
             + "(SELECT COUNT(*) FROM SNS_COMMENT c WHERE c.post_id = p.post_id) AS comment_count, "
             + "(SELECT MIN(a.file_url) KEEP (DENSE_RANK FIRST ORDER BY a.attachment_no) "
             + "FROM SNS_ATTACHMENT a WHERE a.post_id = p.post_id AND a.media_type = 'image') AS photo_url, "
@@ -159,7 +162,7 @@ public final class SnsService {
              ResultSet rows = statement.executeQuery()) {
             while (rows.next()) {
                 posts.add(new FeedPost(rows.getLong("post_id"), rows.getString("title"),
-                    rows.getString("body"), rows.getInt("comment_count"),
+                    rows.getString("body"), rows.getInt("comment_count"), rows.getInt("like_count"),
                     rows.getLong("author_id"), rows.getInt("region_id"), rows.getString("created_time"), rows.getString("photo_url"), rows.getString("cursor_time")));
             }
         }
@@ -185,8 +188,9 @@ public final class SnsService {
     public PostDetail detail(User user, long post) throws SQLException {
         lockMember(user);
         lockAndCheckPost(user, post, false);
-        QueryResult postRow = db.query("SELECT post_id, author_id, region_id, title, body, visibility, created_at, updated_at "
-            + "FROM SNS_POST WHERE post_id = ?", post);
+        QueryResult postRow = db.query("SELECT p.post_id, p.author_id, p.region_id, p.title, p.body, p.visibility, p.created_at, p.updated_at, "
+            + LIKE_COUNT + ", (SELECT r.reaction_type FROM SNS_POST_REACTION r "
+            + "WHERE r.post_id = p.post_id AND r.member_id = ?) AS my_reaction FROM SNS_POST p WHERE p.post_id = ?", user.id, post);
         QueryResult attachments = db.query("SELECT attachment_no, media_type, file_url FROM SNS_ATTACHMENT WHERE post_id = ? ORDER BY attachment_no", post);
         QueryResult comments = db.query("SELECT comment_id, parent_comment_id, author_id, body, created_at FROM SNS_COMMENT "
             + "WHERE post_id = ? ORDER BY NVL(parent_comment_id, comment_id), "
