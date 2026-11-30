@@ -30,6 +30,7 @@ public class PostController {
     public record CreatePostResponse(long postId) {}
     public record EditPostRequest(String title, String body, Boolean visible) {}
     public record PostReactionRequest(String type) {}
+    public record SavePostRequest(Boolean saved) {}
 
     @ExceptionHandler(SnsService.PostPermissionException.class)
     @ResponseStatus(HttpStatus.FORBIDDEN)
@@ -106,6 +107,20 @@ public class PostController {
         }
     }
     
+    @PutMapping("/posts/{postId}/save")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void save(@PathVariable("postId") long postId, @RequestBody SavePostRequest request,
+                     @SessionAttribute(name = LoginController.USER, required = false) SnsService.User user)
+            throws SQLException {
+        if (user == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        if (request.saved() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "저장 여부가 필요합니다.");
+        try (Database db = new Database(dataSource.getConnection())) {
+            SnsService sns = new SnsService(db);
+            sns.save(user, postId, request.saved());
+            db.commit();
+        }
+    }
+
     @PutMapping("/posts/{postId}/reaction")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void react(@PathVariable("postId") long postId, @RequestBody PostReactionRequest request,
