@@ -1,0 +1,48 @@
+package kr.ac.knu.team5.momo.web;
+
+import java.util.Arrays;
+import javax.sql.DataSource;
+import kr.ac.knu.team5.momo.community.Database;
+import kr.ac.knu.team5.momo.community.SnsService;
+import kr.ac.knu.team5.momo.community.SnsService.User;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+@RestController
+public class MemberController {
+    private final DataSource dataSource;
+
+    public MemberController(DataSource dataSource) {
+        this.dataSource = dataSource;
+    }
+
+    public record RegisterRequest(String login, char[] password, Integer regionId) {}
+    public record RegisterResponse(long memberId, String login) {}
+
+    @PostMapping("/members")
+    @ResponseStatus(HttpStatus.CREATED)
+    public RegisterResponse register(@RequestBody RegisterRequest request) throws Exception {
+        char[] password = request.password();
+        if (password == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "비밀번호가 필요합니다.");
+        try {
+            if (request.login() == null || request.regionId() == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "아이디와 지역 ID가 필요합니다.");
+            }
+            try (Database db = new Database(dataSource.getConnection())) {
+                SnsService sns = new SnsService(db);
+                User user = sns.register(request.login(), password, request.regionId(), false);
+                db.commit();
+                return new RegisterResponse(user.id, user.login);
+            }
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
+        } finally {
+            Arrays.fill(password, '\0');
+        }
+    }
+}
