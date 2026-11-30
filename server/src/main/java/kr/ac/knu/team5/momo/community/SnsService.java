@@ -344,3 +344,5 @@ public final class SnsService {
         }
     }
 }
+
+// 동시성 제어 구현 완료
