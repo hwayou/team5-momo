@@ -6,9 +6,12 @@ import kr.ac.knu.team5.momo.community.Database;
 import kr.ac.knu.team5.momo.community.PostDetail;
 import kr.ac.knu.team5.momo.community.SnsService;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -25,6 +28,48 @@ public class PostController {
 
     public record CreatePostRequest(String title, String body, String url, String media) {}
     public record CreatePostResponse(long postId) {}
+    public record EditPostRequest(String title, String body, Boolean visible) {}
+
+    @PutMapping("/posts/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void edit(@PathVariable("id") long postId, @RequestBody EditPostRequest request,
+                     @SessionAttribute(name = LoginController.USER, required = false) SnsService.User user)
+            throws SQLException {
+        if (user == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        if (request.visible() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "공개 여부가 필요합니다.");
+
+        try (Database db = new Database(dataSource.getConnection())) {
+            SnsService sns = new SnsService(db);
+            sns.editPost(user, postId, request.title(), request.body(), request.visible());
+            db.commit();
+        }
+    }
+
+    @DeleteMapping("/posts/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable("id") long postId,
+                       @SessionAttribute(name = LoginController.USER, required = false) SnsService.User user)
+            throws SQLException {
+        if (user == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+
+        try (Database db = new Database(dataSource.getConnection())) {
+            SnsService sns = new SnsService(db);
+            sns.deletePost(user, postId);
+            db.commit();
+        }
+    }
+
+    @ExceptionHandler(SnsService.PostPermissionException.class)
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    public void forbidden() {}
+
+    @ExceptionHandler(SnsService.PostNotFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public void notFound() {}
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public void invalidInput() {}
 
     @PostMapping("/posts")
     @ResponseStatus(HttpStatus.CREATED)

@@ -118,7 +118,7 @@ public final class SnsService {
             long author = r.getLong("author_id");
             int region = r.getInt("region_id");
             if (own) {
-                if (author != user.id && !user.admin) throw new IllegalArgumentException("작성자 또는 관리자만 변경할 수 있습니다.");
+                if (author != user.id && !user.admin) throw new PostPermissionException();
             } else if (author != user.id && !user.admin) {
                 if (!"VISIBLE".equals(r.getString("visibility")) || db.scalar(
                     "SELECT COUNT(*) FROM SNS_MEMBER m WHERE m.member_id = ? AND (m.region_id = ? OR EXISTS "
@@ -148,6 +148,12 @@ public final class SnsService {
             + "VALUES (?, ?, ?, ?, ?, 'VISIBLE', SYSTIMESTAMP, SYSTIMESTAMP)", id, user.id, region, title, body);
         if (url != null && !url.isEmpty()) insertAttachment(id, 1, url, media);
         return id;
+    }
+
+    public static final class PostPermissionException extends IllegalArgumentException {
+        private PostPermissionException() {
+            super("작성자 또는 관리자만 변경할 수 있습니다.");
+        }
     }
 
     public void editPost(User user, long post, String title, String body, boolean visible) throws SQLException {
