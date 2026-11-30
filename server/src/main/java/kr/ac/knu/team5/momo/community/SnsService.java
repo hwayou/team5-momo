@@ -5,7 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-// 커밋과 롤백은 Main에서 메뉴 단위로 처리한다.
+// 호출자가 한 작업의 커밋과 롤백을 관리한다.
 public final class SnsService {
     private final Database db;
 
