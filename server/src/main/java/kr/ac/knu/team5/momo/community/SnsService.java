@@ -14,7 +14,13 @@ public final class SnsService {
         public final long id;
         public final String login;
         public final boolean admin;
-        User(long id, String login, boolean admin) { this.id = id; this.login = login; this.admin = admin; }
+        private final Timestamp joinedAt;
+        private User(ResultSet row) throws SQLException {
+            id = row.getLong("member_id");
+            login = row.getString("login_name");
+            admin = "ADMIN".equals(row.getString("account_role"));
+            joinedAt = row.getTimestamp("joined_at");
+        }
     }
 
     public static final class PostNotFoundException extends IllegalArgumentException {
@@ -28,11 +34,12 @@ public final class SnsService {
     }
 
     public User findRegularMember(String login) throws SQLException {
-        String sql = "SELECT member_id, login_name FROM SNS_ACCOUNT WHERE login_name = ? AND account_role = 'USER'";
+        String sql = "SELECT member_id, login_name, account_role, joined_at FROM SNS_ACCOUNT JOIN SNS_MEMBER USING (member_id) "
+            + "WHERE login_name = ? AND account_role = 'USER'";
         try (PreparedStatement statement = db.prepare(sql, loginName(login));
              ResultSet row = statement.executeQuery()) {
             if (!row.next()) throw new IllegalStateException("지정한 일반 회원이 없습니다.");
-            return new User(row.getLong("member_id"), row.getString("login_name"), false);
+            return new User(row);
         }
     }
 
@@ -47,32 +54,51 @@ public final class SnsService {
     public User register(String name, char[] password, int region, boolean admin) throws Exception {
         String login = loginName(name);
         Passwords.validate(password);
+        String salt = Passwords.salt();
+        String hash = Passwords.hash(password, salt, Passwords.ITERATIONS);
+        // 가입 트랜잭션이 끝날 때까지 다른 가입이 같은 빈 번호를 선택하지 못하게 한다.
+        db.update("LOCK TABLE SNS_MEMBER IN SHARE ROW EXCLUSIVE MODE WAIT 5");
         if (admin && hasAdmin()) {
             throw new IllegalArgumentException("관리자 계정이 이미 있습니다.");
         }
-        String salt = Passwords.salt();
-        String hash = Passwords.hash(password, salt, Passwords.ITERATIONS);
-        long id = db.scalar("SELECT SNS_MEMBER_SEQ.NEXTVAL FROM dual");
+        long id = db.scalar("SELECT NVL(MIN(candidate), 0) FROM "
+            + "(SELECT 1 AS candidate FROM dual UNION ALL SELECT member_id + 1 FROM SNS_MEMBER) c "
+            + "WHERE candidate <= 99999999 AND NOT EXISTS "
+            + "(SELECT 1 FROM SNS_MEMBER m WHERE m.member_id = c.candidate)");
+        if (id == 0) throw new IllegalStateException("사용 가능한 회원번호가 없습니다.");
         db.update("INSERT INTO SNS_MEMBER(member_id, region_id, joined_at) VALUES (?, ?, SYSTIMESTAMP)", id, region);
         db.update("INSERT INTO SNS_ACCOUNT(member_id, login_name, password_hash, password_salt, iterations, account_role) "
             + "VALUES (?, ?, ?, ?, ?, ?)", id, login, hash, salt, Passwords.ITERATIONS, admin ? "ADMIN" : "USER");
-        return new User(id, login, admin);
+        try (PreparedStatement s = db.prepare("SELECT member_id, login_name, account_role, joined_at "
+                + "FROM SNS_ACCOUNT JOIN SNS_MEMBER USING (member_id) WHERE member_id = ?", id);
+             ResultSet row = s.executeQuery()) {
+            if (!row.next()) throw new SQLException("등록된 회원을 조회할 수 없습니다.");
+            return new User(row);
+        }
     }
 
     public User login(String name, char[] password) throws Exception {
         try (PreparedStatement s = db.prepare("SELECT member_id, login_name, password_hash, password_salt, iterations, "
-                + "account_role FROM SNS_ACCOUNT WHERE login_name = ?", name.trim().toLowerCase(Locale.ROOT));
+                + "account_role, joined_at FROM SNS_ACCOUNT JOIN SNS_MEMBER USING (member_id) WHERE login_name = ?", name.trim().toLowerCase(Locale.ROOT));
              ResultSet r = s.executeQuery()) {
             if (r.next() && Passwords.matches(password, r.getString("password_salt"), r.getInt("iterations"),
                     r.getString("password_hash"))) {
-                return new User(r.getLong("member_id"), r.getString("login_name"), "ADMIN".equals(r.getString("account_role")));
+                return new User(r);
             }
         }
         throw new IllegalArgumentException("아이디 또는 비밀번호가 올바르지 않습니다.");
     }
 
+    public static final class ExpiredMemberSession extends IllegalStateException {}
+
     int lockMember(User user) throws SQLException {
-        return (int) db.scalar("SELECT region_id FROM SNS_MEMBER WHERE member_id = ? FOR UPDATE WAIT 5", user.id);
+        // 재발급된 번호가 이전 회원의 로그인 세션에서 사용되지 않도록 가입 시각도 확인한다.
+        try (PreparedStatement s = db.prepare("SELECT region_id FROM SNS_MEMBER "
+                + "WHERE member_id = ? AND joined_at = ? FOR UPDATE WAIT 5", user.id, user.joinedAt);
+             ResultSet row = s.executeQuery()) {
+            if (!row.next()) throw new ExpiredMemberSession();
+            return row.getInt("region_id");
+        }
     }
 
     public void changePassword(User user, char[] oldPassword, char[] newPassword) throws Exception {
@@ -94,18 +120,47 @@ public final class SnsService {
     }
 
     public List<FeedPost> feed(User user) throws SQLException {
-        String sql = "SELECT p.post_id, p.title, p.author_id, p.region_id, "
-            + "TO_CHAR(p.created_at, 'YYYY-MM-DD HH24:MI:SS') AS created_time "
+        return queryFeed(user, null, 0, "", false);
+    }
+
+    public List<FeedPost> feedPage(User user, String beforeTime, long beforeId, String search) throws SQLException {
+        return queryFeed(user, beforeTime, beforeId, search, true);
+    }
+
+    private List<FeedPost> queryFeed(User user, String beforeTime, long beforeId, String search, boolean paged)
+            throws SQLException {
+        lockMember(user);
+        List<Object> args = new ArrayList<>();
+        args.add(user.id);
+        String sql = "SELECT p.post_id, p.title, p.body, p.author_id, p.region_id, "
+            + "(SELECT COUNT(*) FROM SNS_COMMENT c WHERE c.post_id = p.post_id) AS comment_count, "
+            + "(SELECT MIN(a.file_url) KEEP (DENSE_RANK FIRST ORDER BY a.attachment_no) "
+            + "FROM SNS_ATTACHMENT a WHERE a.post_id = p.post_id AND a.media_type = 'image') AS photo_url, "
+            + "TO_CHAR(p.created_at, 'YYYY-MM-DD HH24:MI:SS') AS created_time, "
+            + "TO_CHAR(p.created_at, 'YYYY-MM-DD\"T\"HH24:MI:SS.FF9') AS cursor_time "
             + "FROM SNS_POST p, SNS_MEMBER m WHERE m.member_id = ? AND p.visibility = 'VISIBLE' "
             + "AND (p.region_id = m.region_id OR EXISTS (SELECT 1 FROM SNS_REGION_NEIGHBOR n "
-            + "WHERE n.region_id = m.region_id AND n.neighbor_region_id = p.region_id)) "
-            + "ORDER BY p.created_at DESC, p.post_id DESC";
+            + "WHERE n.region_id = m.region_id AND n.neighbor_region_id = p.region_id)) ";
+        if (!search.isEmpty()) {
+            sql += "AND INSTR(LOWER(p.title), LOWER(?)) > 0 ";
+            args.add(search);
+        }
+        if (beforeTime != null) {
+            String boundary = "TO_TIMESTAMP(?, 'YYYY-MM-DD\"T\"HH24:MI:SS.FF9')";
+            sql += "AND (p.created_at < " + boundary + " OR (p.created_at = " + boundary + " AND p.post_id < ?)) ";
+            args.add(beforeTime);
+            args.add(beforeTime);
+            args.add(beforeId);
+        }
+        sql += "ORDER BY p.created_at DESC, p.post_id DESC";
+        if (paged) sql += " FETCH FIRST 10 ROWS ONLY";
         List<FeedPost> posts = new ArrayList<>();
-        try (PreparedStatement statement = db.prepare(sql, user.id);
+        try (PreparedStatement statement = db.prepare(sql, args.toArray());
              ResultSet rows = statement.executeQuery()) {
             while (rows.next()) {
                 posts.add(new FeedPost(rows.getLong("post_id"), rows.getString("title"),
-                    rows.getLong("author_id"), rows.getInt("region_id"), rows.getString("created_time")));
+                    rows.getString("body"), rows.getInt("comment_count"),
+                    rows.getLong("author_id"), rows.getInt("region_id"), rows.getString("created_time"), rows.getString("photo_url"), rows.getString("cursor_time")));
             }
         }
         return posts;
@@ -129,6 +184,7 @@ public final class SnsService {
     }
 
     public PostDetail detail(User user, long post) throws SQLException {
+        lockMember(user);
         checkPost(user, post, false, false);
         QueryResult postRow = db.query("SELECT post_id, author_id, region_id, title, body, visibility, created_at, updated_at "
             + "FROM SNS_POST WHERE post_id = ?", post);
@@ -247,6 +303,7 @@ public final class SnsService {
     }
 
     public MyActivity activity(User user) throws SQLException {
+        lockMember(user);
         QueryResult profile = db.query("SELECT m.member_id, a.login_name, a.account_role, m.region_id, m.joined_at "
             + "FROM SNS_MEMBER m, SNS_ACCOUNT a WHERE m.member_id = a.member_id AND m.member_id = ?", user.id);
         QueryResult posts = db.query("SELECT post_id, title, region_id, visibility, created_at FROM SNS_POST WHERE author_id = ? ORDER BY post_id DESC", user.id);

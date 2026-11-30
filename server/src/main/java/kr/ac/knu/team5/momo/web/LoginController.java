@@ -26,7 +26,7 @@ public class LoginController {
 
     @GetMapping("/login")
     public String form() {
-        return "forward:/login.html";
+        return "redirect:/momo/index.html";
     }
 
     @PostMapping("/logout")
@@ -39,6 +39,7 @@ public class LoginController {
 
     @PostMapping("/login")
     public ResponseEntity<Void> login(@RequestParam String login, @RequestParam char[] password,
+                                      @RequestParam(defaultValue = "false") boolean web,
                                       HttpServletRequest request) throws Exception {
         SnsService.User user;
         try (Database db = new Database(dataSource.getConnection())) {
@@ -51,6 +52,8 @@ public class LoginController {
         }
         if (request.getSession(false) != null) request.changeSessionId();
         request.getSession().setAttribute(USER, user);
-        return ResponseEntity.status(HttpStatus.SEE_OTHER).location(URI.create(request.getContextPath() + "/feed")).build();
+        if (web) return ResponseEntity.noContent().build();
+        String destination = "/feed";
+        return ResponseEntity.status(HttpStatus.SEE_OTHER).location(URI.create(request.getContextPath() + destination)).build();
     }
 }
