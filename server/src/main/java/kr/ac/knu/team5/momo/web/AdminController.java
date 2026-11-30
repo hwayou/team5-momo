@@ -50,8 +50,9 @@ public class AdminController {
         requireAdmin(user);
         Object value = reportValue(id, input.trim());
         try (Database db = new Database(dataSource.getConnection())) {
-            // TODO: 아래 throw 대신 Queries.run(db, id, value)의 결과를 받고, 커밋한 뒤 반환한다.
-            throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED);
+            QueryResult report = Queries.run(db, id, value);
+            db.commit();
+            return report;
         }
     }
 
