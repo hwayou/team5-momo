@@ -29,35 +29,7 @@ public class PostController {
     public record CreatePostRequest(String title, String body, String url, String media) {}
     public record CreatePostResponse(long postId) {}
     public record EditPostRequest(String title, String body, Boolean visible) {}
-
-    @PutMapping("/posts/{id}")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void edit(@PathVariable("id") long postId, @RequestBody EditPostRequest request,
-                     @SessionAttribute(name = LoginController.USER, required = false) SnsService.User user)
-            throws SQLException {
-        if (user == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-        if (request.visible() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "공개 여부가 필요합니다.");
-
-        try (Database db = new Database(dataSource.getConnection())) {
-            SnsService sns = new SnsService(db);
-            sns.editPost(user, postId, request.title(), request.body(), request.visible());
-            db.commit();
-        }
-    }
-
-    @DeleteMapping("/posts/{id}")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void delete(@PathVariable("id") long postId,
-                       @SessionAttribute(name = LoginController.USER, required = false) SnsService.User user)
-            throws SQLException {
-        if (user == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-
-        try (Database db = new Database(dataSource.getConnection())) {
-            SnsService sns = new SnsService(db);
-            sns.deletePost(user, postId);
-            db.commit();
-        }
-    }
+    public record PostReactionRequest(String type) {}
 
     @ExceptionHandler(SnsService.PostPermissionException.class)
     @ResponseStatus(HttpStatus.FORBIDDEN)
@@ -102,6 +74,49 @@ public class PostController {
         } catch (SnsService.PostNotFoundException e) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND,
             e.getMessage(), e);
+        }
+    }
+
+    @PutMapping("/posts/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void edit(@PathVariable("id") long postId, @RequestBody EditPostRequest request,
+                     @SessionAttribute(name = LoginController.USER, required = false) SnsService.User user)
+            throws SQLException {
+        if (user == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        if (request.visible() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "공개 여부가 필요합니다.");
+
+        try (Database db = new Database(dataSource.getConnection())) {
+            SnsService sns = new SnsService(db);
+            sns.editPost(user, postId, request.title(), request.body(), request.visible());
+            db.commit();
+        }
+    }
+
+    @DeleteMapping("/posts/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable("id") long postId,
+                       @SessionAttribute(name = LoginController.USER, required = false) SnsService.User user)
+            throws SQLException {
+        if (user == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+
+        try (Database db = new Database(dataSource.getConnection())) {
+            SnsService sns = new SnsService(db);
+            sns.deletePost(user, postId);
+            db.commit();
+        }
+    }
+    
+    @PutMapping("/posts/{postId}/reaction")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void react(@PathVariable("postId") long postId, @RequestBody PostReactionRequest request,
+                      @SessionAttribute(name = LoginController.USER, required = false) SnsService.User user)
+            throws SQLException {
+        if (user == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+
+        try (Database db = new Database(dataSource.getConnection())) {
+            SnsService sns = new SnsService(db);
+            sns.react(user, postId, request.type());
+            db.commit();
         }
     }
 }
