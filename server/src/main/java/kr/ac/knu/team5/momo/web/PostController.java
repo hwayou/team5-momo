@@ -31,6 +31,33 @@ public class PostController {
     public record EditPostRequest(String title, String body, Boolean visible) {}
     public record PostReactionRequest(String type) {}
     public record SavePostRequest(Boolean saved) {}
+    public record AddAttachmentRequest(String url, String media) {}
+
+    @PostMapping("/posts/{postId}/attachments")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void addAttachment(@PathVariable("postId") long postId, @RequestBody AddAttachmentRequest request,
+                              @SessionAttribute(name = LoginController.USER, required = false) SnsService.User user)
+            throws SQLException {
+        if (user == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        try (Database db = new Database(dataSource.getConnection())) {
+            SnsService sns = new SnsService(db);
+            sns.addAttachment(user, postId, request.url(), request.media());
+            db.commit();
+        }
+    }
+
+    @DeleteMapping("/posts/{postId}/attachments/{attachmentNo}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void removeAttachment(@PathVariable("postId") long postId, @PathVariable("attachmentNo") int attachmentNo,
+                                 @SessionAttribute(name = LoginController.USER, required = false) SnsService.User user)
+            throws SQLException {
+        if (user == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        try (Database db = new Database(dataSource.getConnection())) {
+            SnsService sns = new SnsService(db);
+            sns.removeAttachment(user, postId, attachmentNo);
+            db.commit();
+        }
+    }
 
     @ExceptionHandler(SnsService.PostPermissionException.class)
     @ResponseStatus(HttpStatus.FORBIDDEN)
