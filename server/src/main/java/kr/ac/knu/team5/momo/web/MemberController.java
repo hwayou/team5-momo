@@ -1,5 +1,6 @@
 package kr.ac.knu.team5.momo.web;
 
+import java.sql.SQLException;
 import java.util.Arrays;
 import javax.sql.DataSource;
 import kr.ac.knu.team5.momo.community.Database;
@@ -8,9 +9,11 @@ import kr.ac.knu.team5.momo.community.SnsService.User;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.SessionAttribute;
 import org.springframework.web.server.ResponseStatusException;
 
 @RestController
@@ -23,6 +26,21 @@ public class MemberController {
 
     public record RegisterRequest(String login, char[] password, Integer regionId) {}
     public record RegisterResponse(long memberId, String login) {}
+    public record ChangeRegionRequest(Integer regionId) {}
+
+    @PutMapping("/me/region")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void changeRegion(@RequestBody ChangeRegionRequest request,
+                             @SessionAttribute(name = LoginController.USER, required = false) User user)
+            throws SQLException {
+        if (user == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        if (request.regionId() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "지역 ID가 필요합니다.");
+        try (Database db = new Database(dataSource.getConnection())) {
+            SnsService sns = new SnsService(db);
+            sns.changeRegion(user, request.regionId());
+            db.commit();
+        }
+    }
 
     @PostMapping("/members")
     @ResponseStatus(HttpStatus.CREATED)
