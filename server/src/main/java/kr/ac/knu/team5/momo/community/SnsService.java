@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-// 호출자가 한 작업의 커밋과 롤백을 관리한다.
 public final class SnsService {
     private final Database db;
 
@@ -18,8 +17,23 @@ public final class SnsService {
         User(long id, String login, boolean admin) { this.id = id; this.login = login; this.admin = admin; }
     }
 
+    public static final class PostNotFoundException extends IllegalArgumentException {
+    public PostNotFoundException() {
+        super("게시글이 없습니다.");
+    }
+}
+
     public boolean hasAdmin() throws SQLException {
         return db.scalar("SELECT COUNT(*) FROM SNS_ACCOUNT WHERE account_role = 'ADMIN'") > 0;
+    }
+
+    public User findRegularMember(String login) throws SQLException {
+        String sql = "SELECT member_id, login_name FROM SNS_ACCOUNT WHERE login_name = ? AND account_role = 'USER'";
+        try (PreparedStatement statement = db.prepare(sql, loginName(login));
+             ResultSet row = statement.executeQuery()) {
+            if (!row.next()) throw new IllegalStateException("지정한 일반 회원이 없습니다.");
+            return new User(row.getLong("member_id"), row.getString("login_name"), false);
+        }
     }
 
     private String loginName(String name) {
@@ -100,7 +114,7 @@ public final class SnsService {
     private void checkPost(User user, long post, boolean own, boolean lock) throws SQLException {
         try (PreparedStatement s = db.prepare("SELECT author_id, region_id, visibility FROM SNS_POST WHERE post_id = ?"
                 + (lock ? " FOR UPDATE WAIT 5" : ""), post); ResultSet r = s.executeQuery()) {
-            if (!r.next()) throw new IllegalArgumentException("게시글이 없습니다.");
+            if (!r.next()) throw new PostNotFoundException();
             long author = r.getLong("author_id");
             int region = r.getInt("region_id");
             if (own) {
