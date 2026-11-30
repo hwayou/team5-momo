@@ -1,5 +1,6 @@
 package kr.ac.knu.team5.momo.web;
 
+import jakarta.servlet.http.HttpSession;
 import java.sql.SQLException;
 import java.util.Arrays;
 import javax.sql.DataSource;
@@ -8,6 +9,7 @@ import kr.ac.knu.team5.momo.community.SnsService;
 import kr.ac.knu.team5.momo.community.SnsService.User;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -28,6 +30,29 @@ public class MemberController {
     public record RegisterResponse(long memberId, String login) {}
     public record ChangeRegionRequest(Integer regionId) {}
     public record ChangePasswordRequest(char[] oldPassword, char[] newPassword) {}
+    public record WithdrawRequest(char[] password) {}
+
+    @DeleteMapping("/me")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void withdraw(@RequestBody WithdrawRequest request,
+                         @SessionAttribute(name = LoginController.USER, required = false) User user,
+                         HttpSession session) throws Exception {
+        char[] password = request.password();
+        try {
+            if (user == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+            if (password == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "현재 비밀번호가 필요합니다.");
+            try (Database db = new Database(dataSource.getConnection())) {
+                SnsService sns = new SnsService(db);
+                sns.withdraw(user, password);
+                db.commit();
+                session.invalidate();
+            }
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
+        } finally {
+            if (password != null) Arrays.fill(password, '\0');
+        }
+    }
 
     @PutMapping("/me/password")
     @ResponseStatus(HttpStatus.NO_CONTENT)
