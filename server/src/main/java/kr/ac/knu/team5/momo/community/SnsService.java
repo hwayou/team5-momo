@@ -166,9 +166,8 @@ public final class SnsService {
         return posts;
     }
 
-    private void checkPost(User user, long post, boolean own, boolean lock) throws SQLException {
-        try (PreparedStatement s = db.prepare("SELECT author_id, region_id, visibility FROM SNS_POST WHERE post_id = ?"
-                + (lock ? " FOR UPDATE WAIT 5" : ""), post); ResultSet r = s.executeQuery()) {
+    private void lockAndCheckPost(User user, long post, boolean own) throws SQLException {
+        try (PreparedStatement s = db.prepare("SELECT author_id, region_id, visibility FROM SNS_POST WHERE post_id = ? FOR UPDATE WAIT 5", post); ResultSet r = s.executeQuery()) {
             if (!r.next()) throw new PostNotFoundException();
             long author = r.getLong("author_id");
             int region = r.getInt("region_id");
@@ -185,7 +184,7 @@ public final class SnsService {
 
     public PostDetail detail(User user, long post) throws SQLException {
         lockMember(user);
-        checkPost(user, post, false, false);
+        lockAndCheckPost(user, post, false);
         QueryResult postRow = db.query("SELECT post_id, author_id, region_id, title, body, visibility, created_at, updated_at "
             + "FROM SNS_POST WHERE post_id = ?", post);
         QueryResult attachments = db.query("SELECT attachment_no, media_type, file_url FROM SNS_ATTACHMENT WHERE post_id = ? ORDER BY attachment_no", post);
@@ -214,7 +213,7 @@ public final class SnsService {
 
     public void editPost(User user, long post, String title, String body, boolean visible) throws SQLException {
         lockMember(user);
-        checkPost(user, post, true, true);
+        lockAndCheckPost(user, post, true);
         requireText(title, 200);
         requireText(body, 2000);
         db.update("UPDATE SNS_POST SET title = ?, body = ?, visibility = ?, "
@@ -224,13 +223,13 @@ public final class SnsService {
 
     public void deletePost(User user, long post) throws SQLException {
         lockMember(user);
-        checkPost(user, post, true, true);
+        lockAndCheckPost(user, post, true);
         db.update("DELETE FROM SNS_POST WHERE post_id = ?", post);
     }
 
     public long comment(User user, long post, long parent, String body) throws SQLException {
         lockMember(user);
-        checkPost(user, post, false, true);
+        lockAndCheckPost(user, post, false);
         requireText(body, 1000);
         if (parent != 0 && db.scalar("SELECT COUNT(*) FROM SNS_COMMENT WHERE comment_id = ? "
                 + "AND post_id = ? AND parent_comment_id IS NULL", parent, post) != 1) {
@@ -259,7 +258,7 @@ public final class SnsService {
             return;
         }
         if (!"LIKE".equals(type) && !"DISLIKE".equals(type)) throw new IllegalArgumentException("잘못된 반응입니다.");
-        checkPost(user, post, false, true);
+        lockAndCheckPost(user, post, false);
         int changed = db.update("UPDATE SNS_POST_REACTION SET reaction_type = ?, reacted_at = SYSTIMESTAMP "
             + "WHERE member_id = ? AND post_id = ?", type, user.id, post);
         if (changed == 0) db.update("INSERT INTO SNS_POST_REACTION(member_id, post_id, reaction_type, reacted_at) "
@@ -272,7 +271,7 @@ public final class SnsService {
             db.update("DELETE FROM SNS_POST_SAVE WHERE member_id = ? AND post_id = ?", user.id, post);
             return;
         }
-        checkPost(user, post, false, true);
+        lockAndCheckPost(user, post, false);
         if (db.scalar("SELECT COUNT(*) FROM SNS_POST_SAVE WHERE member_id = ? AND post_id = ?", user.id, post) == 0) {
             db.update("INSERT INTO SNS_POST_SAVE(member_id, post_id, saved_at) VALUES (?, ?, SYSTIMESTAMP)", user.id, post);
         }
@@ -288,7 +287,7 @@ public final class SnsService {
 
     public void addAttachment(User user, long post, String url, String media) throws SQLException {
         lockMember(user);
-        checkPost(user, post, true, true);
+        lockAndCheckPost(user, post, true);
         int next = (int) db.scalar("SELECT NVL(MAX(attachment_no), 0) + 1 FROM SNS_ATTACHMENT WHERE post_id = ?", post);
         if (next > 9999) throw new IllegalArgumentException("첨부번호 범위를 초과했습니다.");
         insertAttachment(post, next, url, media);
@@ -296,7 +295,7 @@ public final class SnsService {
 
     public void removeAttachment(User user, long post, int number) throws SQLException {
         lockMember(user);
-        checkPost(user, post, true, true);
+        lockAndCheckPost(user, post, true);
         if (db.update("DELETE FROM SNS_ATTACHMENT WHERE post_id = ? AND attachment_no = ?", post, number) == 0) {
             throw new IllegalArgumentException("첨부파일이 없습니다.");
         }
@@ -344,5 +343,4 @@ public final class SnsService {
         }
     }
 }
-
 // 동시성 제어 구현 완료
