@@ -66,7 +66,7 @@ public class PostController {
     @ExceptionHandler(SnsService.PostNotFoundException.class)
     @ResponseStatus(HttpStatus.NOT_FOUND)
     public void notFound() {}
-
+    
     @ExceptionHandler(IllegalArgumentException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public void invalidInput() {}
