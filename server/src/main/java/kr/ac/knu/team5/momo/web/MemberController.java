@@ -27,6 +27,32 @@ public class MemberController {
     public record RegisterRequest(String login, char[] password, Integer regionId) {}
     public record RegisterResponse(long memberId, String login) {}
     public record ChangeRegionRequest(Integer regionId) {}
+    public record ChangePasswordRequest(char[] oldPassword, char[] newPassword) {}
+
+    @PutMapping("/me/password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void changePassword(@RequestBody ChangePasswordRequest request,
+                               @SessionAttribute(name = LoginController.USER, required = false) User user)
+            throws Exception {
+        char[] oldPassword = request.oldPassword();
+        char[] newPassword = request.newPassword();
+        try {
+            if (user == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+            if (oldPassword == null || newPassword == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "현재 비밀번호와 새 비밀번호가 필요합니다.");
+            }
+            try (Database db = new Database(dataSource.getConnection())) {
+                SnsService sns = new SnsService(db);
+                sns.changePassword(user, oldPassword, newPassword);
+                db.commit();
+            }
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
+        } finally {
+            if (oldPassword != null) Arrays.fill(oldPassword, '\0');
+            if (newPassword != null) Arrays.fill(newPassword, '\0');
+        }
+    }
 
     @PutMapping("/me/region")
     @ResponseStatus(HttpStatus.NO_CONTENT)
