@@ -8,6 +8,9 @@ import kr.ac.knu.team5.momo.community.SnsService;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.SessionAttribute;
 import org.springframework.web.server.ResponseStatusException;
@@ -18,6 +21,26 @@ public class PostController {
 
     public PostController(DataSource dataSource) {
         this.dataSource = dataSource;
+    }
+
+    public record CreatePostRequest(String title, String body, String url, String media) {}
+    public record CreatePostResponse(long postId) {}
+
+    @PostMapping("/posts")
+    @ResponseStatus(HttpStatus.CREATED)
+    public CreatePostResponse create(@RequestBody CreatePostRequest request,
+                                     @SessionAttribute(name = LoginController.USER, required = false) SnsService.User user)
+            throws SQLException {
+        if (user == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+
+        try (Database db = new Database(dataSource.getConnection())) {
+            SnsService sns = new SnsService(db);
+            long postId = sns.createPost(user, request.title(), request.body(), request.url(), request.media());
+            db.commit();
+            return new CreatePostResponse(postId);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
+        }
     }
 
     @GetMapping("/posts/{id}")
