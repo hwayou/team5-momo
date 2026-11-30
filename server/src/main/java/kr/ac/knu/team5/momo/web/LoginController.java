@@ -1,6 +1,7 @@
 package kr.ac.knu.team5.momo.web;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
 import java.net.URI;
 import java.util.Arrays;
 import javax.sql.DataSource;
@@ -26,6 +27,14 @@ public class LoginController {
     @GetMapping("/login")
     public String form() {
         return "forward:/login.html";
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(HttpServletRequest request) {
+        HttpSession session = request.getSession(false);
+        if (session == null) return ResponseEntity.noContent().build();
+        session.invalidate();
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/login")
